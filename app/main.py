@@ -13,7 +13,6 @@ from matplotlib.axes import Axes
 from typing import Any
 
 import kv_com
-from dummy_data import dummy_result  # debug
 
 # ----------------------------------------------------------
 # region: SETTINGS
@@ -176,7 +175,7 @@ def draw_ng_chart(
     ax.tick_params(axis="both", length=0, labelsize=11, labelcolor="white")
 
 
-def draw_machine_info(ax: Axes, machine: str) -> None:
+def draw_machine_info(ax: Axes, machine: str, part_number: str, lot_no: str) -> None:
     """グラフ上部に設備情報を描画する。"""
     machine_no = machine.removeprefix("machine_")
 
@@ -197,7 +196,7 @@ def draw_machine_info(ax: Axes, machine: str) -> None:
     ax.text(
         0.25,
         1.22,
-        "仕掛品番:298533-0020",
+        f"仕掛品番:{part_number}",
         transform=ax.transAxes,
         fontsize=14,
         color="white",
@@ -209,7 +208,7 @@ def draw_machine_info(ax: Axes, machine: str) -> None:
     ax.text(
         0.65,
         1.22,
-        "Lot No:261205-999-1",
+        f"Lot No:{lot_no}",
         transform=ax.transAxes,
         fontsize=14,
         color="white",
@@ -267,6 +266,27 @@ def check_alarm(
     return alarm_status
 
 
+def get_part_number(
+    machine: str,
+    part_number_code: int,
+    part_numbers: dict[str, dict[str, str]],
+) -> str:
+    """設備名と品番管理番号から仕掛品番を取得する。"""
+
+    return part_numbers.get(machine, {}).get(str(part_number_code), "UNKNOWN")
+
+
+def get_lot_no(result: dict[str, int]) -> str:
+    """NC加工情報からLot Noを生成する。"""
+    year = result["nc_kakoubi_year"]
+    month = result["nc_kakoubi_month"]
+    day = result["nc_kakoubi_day"]
+    machine_no = result["nc_machine_no"]
+    haraidashi = result["nc_haraidashi"]
+
+    return f"{year % 100:02d}{month:02d}{day:02d}" f"-{machine_no:03d}-{haraidashi:01d}"
+
+
 # endregion
 
 
@@ -283,6 +303,8 @@ def main() -> None:
         process_devices = load_setting("process_info_device.json")
         counter_devices = load_setting("counter_device.json")
         alarm_condition = load_setting("alarm_condition.json")
+        part_numbers = load_setting("part_number.json")
+
     except (OSError, ValueError, AttributeError) as e:
         messagebox.showerror(
             "設定ファイルエラー", f"{type(e).__name__}\n\n{e}", parent=root
@@ -349,10 +371,15 @@ def main() -> None:
 
                 # 対象設備のグラフを更新
                 if machine in axes:
-                    # draw_ng_chart(ax, payload)    # 正式運用時有効化
-                    alarm_status = check_alarm(dummy_result, alarm_condition)
-                    draw_ng_chart(axes[machine], dummy_result, alarm_status)
-                    draw_machine_info(axes[machine], machine)
+                    alarm_status = check_alarm(payload, alarm_condition)
+                    part_number = get_part_number(
+                        machine, payload["part_number_code"], part_numbers
+                    )
+                    lot_no = get_lot_no(payload)
+
+                    draw_ng_chart(axes[machine], payload, alarm_status)
+                    draw_machine_info(axes[machine], machine, part_number, lot_no)
+
                     canvas.draw_idle()
 
         root.after(100, poll_queue)
@@ -415,7 +442,7 @@ def main() -> None:
         axes[machine] = ax
 
         draw_ng_chart(ax, initial_result, initial_alarm_status)
-        draw_machine_info(ax, machine)  # 不要になるかもしれない（要検討）
+        draw_machine_info(ax, machine, "UNKNOWN", "UNKNOWN")
 
     # グラフ周囲の余白調整
     fig.tight_layout(pad=2.0)

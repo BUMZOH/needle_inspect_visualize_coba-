@@ -5,6 +5,8 @@
         "  2=夜勤で担当"
     ],
 
+    "part_number_code": "DM100",
+
     "nc_kakoubi_year": "EM10000",
     "nc_kakoubi_month": "EM10001",
     "nc_kakoubi_day": "EM10002",
