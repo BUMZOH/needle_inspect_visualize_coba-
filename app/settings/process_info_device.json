@@ -1,0 +1,18 @@
+{
+    "_comment": [
+        "haraidashi(払出し)について",
+        "  1=昼勤でそのロットの払出し作業を担当",
+        "  2=夜勤で担当"
+    ],
+
+    "nc_kakoubi_year": "EM10000",
+    "nc_kakoubi_month": "EM10001",
+    "nc_kakoubi_day": "EM10002",
+    "nc_machine_no": "EM10003",
+    "nc_haraidashi": "EM10004",
+
+    "houden_kakoubi_year": "EM10005",
+    "houden_kakoubi_month": "EM10006",
+    "houden_kakoubi_day": "EM10007",
+    "houden_machine_no": "EM10008"
+}
