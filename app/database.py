@@ -13,9 +13,9 @@ DB_PATH = Path(__file__).resolve().parent / "needle_inspection.db"
 # region: FUNCTIONS
 # ----------------------------------------------------------
 def create_table() -> None:
-    """検査結果を保存するテーブルを生成する。"""
+    """必要なデータベーステーブルを生成する。"""
 
-    sql = """
+    sql_inspection_result = """
         CREATE TABLE IF NOT EXISTS inspection_result (
             lot_no TEXT NOT NULL,
             inspect_machine_no INTEGER NOT NULL,
@@ -40,10 +40,27 @@ def create_table() -> None:
         )
     """
 
+    sql_alarm_history = """
+        CREATE TABLE IF NOT EXISTS alarm_history (
+            inspect_machine_no INTEGER NOT NULL,
+            lot_no TEXT NOT NULL,
+            inspection_item TEXT NOT NULL,
+            part_number TEXT NOT NULL,
+            alarm_threshold INTEGER NOT NULL,
+            detected_at TEXT NOT NULL,
+            PRIMARY KEY (
+                inspect_machine_no,
+                lot_no,
+                inspection_item
+            )
+        )
+    """
+
     conn = sqlite3.connect(DB_PATH)
 
     try:
-        conn.execute(sql)
+        conn.execute(sql_inspection_result)
+        conn.execute(sql_alarm_history)
         conn.commit()
     finally:
         conn.close()
@@ -121,6 +138,47 @@ def upsert_result(data: dict[str, int | str]) -> None:
     try:
         conn.execute(sql, data)
         conn.commit()
+    finally:
+        conn.close()
+
+
+def insert_alarm_history(data: dict[str, int | str]) -> bool:
+    """異常履歴を登録する。新規登録時のみTrueを返す。"""
+
+    sql = """
+        INSERT INTO alarm_history (
+            inspect_machine_no,
+            lot_no,
+            inspection_item,
+            part_number,
+            alarm_threshold,
+            detected_at
+        )
+        VALUES (
+            :inspect_machine_no,
+            :lot_no,
+            :inspection_item,
+            :part_number,
+            :alarm_threshold,
+            :detected_at
+        )
+        ON CONFLICT (
+            inspect_machine_no,
+            lot_no,
+            inspection_item
+        )
+        DO NOTHING
+    """
+
+    conn = sqlite3.connect(DB_PATH)
+
+    try:
+        cursor = conn.execute(sql, data)
+        conn.commit()
+
+        # 新規登録時は True を返す
+        return cursor.rowcount == 1
+
     finally:
         conn.close()
 

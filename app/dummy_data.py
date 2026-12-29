@@ -29,12 +29,23 @@ dummy_db_data: dict[str, int | str] = {
     "recorded_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
 }
 
+dummy_alarm_data = {
+    "inspect_machine_no": 557,
+    "lot_no": "TEST-001",
+    "inspection_item": "zenchou_ng",
+    "part_number": "298533-0020",
+    "alarm_threshold": 100,
+    "detected_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+}
 
-if __name__=="__main__":
+
+if __name__ == "__main__":
     database.create_table()
-    database.upsert_result(dummy_db_data)
 
-    print("ダミーデータ保存完了")
+    # database.upsert_result(dummy_db_data)
+    # print("ダミーデータ保存完了")
+    # for key,value in dummy_db_data.items():
+    #     print(f"{key}: {value}")
 
-    for key,value in dummy_db_data.items():
-        print(f"{key}: {value}")
+    result = database.insert_alarm_history(dummy_alarm_data)
+    print(f"異常履歴の新規登録: {result}")

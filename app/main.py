@@ -99,6 +99,7 @@ def receive_all(
     process_devices: dict[str, str],
     counter_devices: dict[str, str],
     part_numbers: dict[str, dict[str, str]],
+    alarm_condition: dict[str, int],
     result_queue: queue.Queue,
 ) -> None:
     """バックグラウンドで6台と並列通信する。"""
@@ -130,7 +131,30 @@ def receive_all(
                     except Exception as e:
                         print(f"[{machine}] DB書き込みエラー: {e}", flush=True)
 
-                    result_queue.put(("result", machine, ip, inspection_data))
+                    # 異常判定
+                    alarm_status = check_alarm(inspection_data, alarm_condition)
+
+                    # 異常履歴の登録
+                    new_alarm = False
+                    try:
+                        new_alarm = register_alarm_history(
+                            inspection_data, alarm_status, alarm_condition
+                        )
+                        print(f"[{machine}] 新規異常: {new_alarm}", flush=True)
+
+                    except Exception as e:
+                        print(f"[{machine}] 異常履歴登録エラー: {e}", flush=True)
+
+                    result_queue.put(
+                        (
+                            "result",
+                            machine,
+                            ip,
+                            inspection_data,
+                            alarm_status,
+                            new_alarm,
+                        )
+                    )
 
     except Exception as e:
         result_queue.put(("error", "全体", "", str(e)))
@@ -298,6 +322,34 @@ def check_alarm(
         alarm_status[key] = int(result[key]) >= alarm_condition[key]
 
     return alarm_status
+
+
+def register_alarm_history(
+    inspection_data: dict[str, int | str],
+    alarm_status: dict[str, bool],
+    alarm_condition: dict[str, int],
+) -> bool:
+    """異常履歴を登録する。新規異常が1件以上あればTrueを返す。"""
+
+    new_alarm = False
+
+    for key, is_alarm in alarm_status.items():
+        if not is_alarm:
+            continue
+
+        alarm_data = {
+            "inspect_machine_no": inspection_data["inspect_machine_no"],
+            "lot_no": inspection_data["lot_no"],
+            "inspection_item": key,
+            "part_number": inspection_data["part_number"],
+            "alarm_threshold": alarm_condition[key],
+            "detected_at": inspection_data["recorded_at"],
+        }
+
+        if database.insert_alarm_history(alarm_data):
+            new_alarm = True
+
+    return new_alarm
 
 
 def get_part_number(
@@ -468,6 +520,7 @@ def main() -> None:
                 process_devices,
                 counter_devices,
                 part_numbers,
+                alarm_condition,
                 result_queue,
             ),
             daemon=True,
@@ -545,14 +598,19 @@ def main() -> None:
                 print(f"========== {summary} ==========", flush=True)
                 continue
 
-            _, machine, ip, payload = message
-            print(f"\n[{machine}] {ip}", flush=True)
-
             if kind == "error":
+                _, machine, ip, payload = message
+
+                print(f"\n[{machine}] {ip}", flush=True)
+
                 error_count += 1
                 print(f"通信・データ取得エラー: {payload}", flush=True)
 
             else:
+                _, machine, ip, payload, alarm_status, new_alarm = message
+
+                print(f"\n[{machine}] {ip}", flush=True)
+
                 success_count += 1
 
                 for key, value in payload.items():
@@ -560,10 +618,9 @@ def main() -> None:
 
                 # 対象設備のグラフを更新
                 if machine in axes:
-                    alarm_status = check_alarm(payload, alarm_condition)
 
-                    # アラーム音の再生
-                    if any(alarm_status.values()):
+                    # 新規異常検知時のみアラーム音を再生
+                    if new_alarm:
                         play_alarm_sound(alarm_sound_count)
 
                     part_number = payload["part_number"]
