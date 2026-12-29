@@ -1,8 +1,11 @@
 {
     "_comment": [
         "アプリ全体の設定ファイルです。",
-        "monitor_interval_sec: 自動監視周期（秒）"
+        "monitor_interval_sec: 自動監視周期（秒）",
+        "alarm_sound_count: アラーム音の再生回数"
     ],
-
-    "monitor_interval_sec": 10
+    
+    "monitor_interval_sec": 10,
+    "alarm_sound_file": "alarm01.mp3",
+    "alarm_sound_count": 1
 }

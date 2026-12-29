@@ -12,6 +12,7 @@ from matplotlib.ticker import MaxNLocator
 from matplotlib.axes import Axes
 from typing import Any
 from datetime import datetime
+import pygame
 
 # オリジナルモジュール
 import kv_com
@@ -21,6 +22,8 @@ import database
 # region: SETTINGS
 # ----------------------------------------------------------
 SETTINGS_DIR = Path(__file__).resolve().parent / "settings"
+SOUNDS_DIR = Path(__file__).resolve().parent / "sounds"
+
 MAX_WORKERS = 6
 
 # グラフ設定
@@ -63,6 +66,7 @@ def read_plc(
     counter_devices: dict[str, str],
 ) -> dict[str, int]:
     """1台分のPLCデータを取得する。GUIには触れない。"""
+
     result = {}
 
     # 加工情報: 16bit符号なし
@@ -98,6 +102,7 @@ def receive_all(
     result_queue: queue.Queue,
 ) -> None:
     """バックグラウンドで6台と並列通信する。"""
+
     try:
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
             futures = {
@@ -120,7 +125,10 @@ def receive_all(
                         machine, result, part_numbers, datetime.now()
                     )
 
-                    database.upsert_result(inspection_data)
+                    try:
+                        database.upsert_result(inspection_data)
+                    except Exception as e:
+                        print(f"[{machine}] DB書き込みエラー: {e}", flush=True)
 
                     result_queue.put(("result", machine, ip, inspection_data))
 
@@ -135,6 +143,7 @@ def draw_ng_chart(
     ax: Axes, result: dict[str, int | str], alarm_status: dict[str, bool]
 ) -> None:
     """1台分のNGカウントグラフを描画する。"""
+
     # 横軸ラベルとNGカウント
     labels = list(NG_ITEMS.values())
     values = [int(result[key]) for key in NG_ITEMS]
@@ -200,6 +209,7 @@ def draw_machine_info(
     inspection_total: int,
 ) -> None:
     """グラフ上部に設備情報を描画する。"""
+
     machine_no = machine.removeprefix("machine_")
 
     # 1.設備名
@@ -281,6 +291,7 @@ def check_alarm(
     alarm_condition: dict[str, int],
 ) -> dict[str, bool]:
     """NG項目ごとのアラーム判定を行う。"""
+
     alarm_status = {}
 
     for key in NG_ITEMS:
@@ -301,6 +312,7 @@ def get_part_number(
 
 def get_lot_no(result: dict[str, int]) -> str:
     """NC加工情報からLot Noを生成する。"""
+
     year = result["nc_kakoubi_year"]
     month = result["nc_kakoubi_month"]
     day = result["nc_kakoubi_day"]
@@ -312,6 +324,7 @@ def get_lot_no(result: dict[str, int]) -> str:
 
 def get_houden_kakoubi(result: dict[str, int]) -> str:
     """放電加工情報から放電加工日の文字列を生成する。"""
+
     year = result["houden_kakoubi_year"] + 2000  # PLCには西暦下2桁が格納されている
     month = result["houden_kakoubi_month"]
     day = result["houden_kakoubi_day"]
@@ -321,6 +334,7 @@ def get_houden_kakoubi(result: dict[str, int]) -> str:
 
 def get_nc_kakoubi(result: dict[str, int]) -> str:
     """NC加工情報からNC加工日の文字列を生成する。"""
+
     year = result["nc_kakoubi_year"] + 2000  # PLCには西暦下2桁が格納されている
     month = result["nc_kakoubi_month"]
     day = result["nc_kakoubi_day"]
@@ -335,6 +349,7 @@ def create_inspection_data(
     recorded_at: datetime,
 ) -> dict[str, int | str]:
     """PLC受信データから共通の検査データを生成する。"""
+
     return {
         "lot_no": get_lot_no(result),
         "inspect_machine_no": int(machine.removeprefix("machine_")),
@@ -360,6 +375,15 @@ def create_inspection_data(
     }
 
 
+def play_alarm_sound(count: int) -> None:
+    """アラーム音を指定回数再生する。"""
+
+    if pygame.mixer.music.get_busy():
+        return
+
+    pygame.mixer.music.play(loops=count - 1)
+
+
 # endregion
 
 
@@ -381,6 +405,8 @@ def main() -> None:
         part_numbers = load_setting("part_number.json")
 
         monitor_interval_ms = general_settings["monitor_interval_sec"] * 1000
+        alarm_sound_file = general_settings["alarm_sound_file"]
+        alarm_sound_count = general_settings["alarm_sound_count"]
 
     except (OSError, ValueError, AttributeError) as e:
         messagebox.showerror(
@@ -395,6 +421,20 @@ def main() -> None:
     except Exception as e:
         messagebox.showerror(
             "データベース初期化エラー",
+            f"{type(e).__name__}\n\n{e}",
+            parent=root,
+        )
+        root.destroy()
+        return
+
+    # 音声再生機能の初期化
+    try:
+        pygame.mixer.init()
+        pygame.mixer.music.load(str(SOUNDS_DIR / alarm_sound_file))
+    except Exception as e:
+        pygame.mixer.quit()
+        messagebox.showerror(
+            "音声再生初期化エラー",
             f"{type(e).__name__}\n\n{e}",
             parent=root,
         )
@@ -521,6 +561,11 @@ def main() -> None:
                 # 対象設備のグラフを更新
                 if machine in axes:
                     alarm_status = check_alarm(payload, alarm_condition)
+
+                    # アラーム音の再生
+                    if any(alarm_status.values()):
+                        play_alarm_sound(alarm_sound_count)
+
                     part_number = payload["part_number"]
                     lot_no = payload["lot_no"]
                     houden_kakoubi = payload["houden_kakoubi"].replace("-", "/")
@@ -552,6 +597,7 @@ def main() -> None:
                 "通信中", "データ受信完了後に閉じてください。", parent=root
             )
         else:
+            pygame.mixer.quit()
             root.destroy()
 
     # endregion
