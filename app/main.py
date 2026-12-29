@@ -11,6 +11,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.ticker import MaxNLocator
 from matplotlib.axes import Axes
 from typing import Any
+from datetime import datetime
 
 import kv_com
 
@@ -22,6 +23,8 @@ MAX_WORKERS = 6
 
 # グラフ設定
 matplotlib.rcParams["font.family"] = "Meiryo"
+
+BACKGROUND_COLOR = "#383838"
 
 BAR_COLOR = "#0070C0"
 ALARM_BAR_COLOR = "#C00000"
@@ -175,7 +178,16 @@ def draw_ng_chart(
     ax.tick_params(axis="both", length=0, labelsize=11, labelcolor="white")
 
 
-def draw_machine_info(ax: Axes, machine: str, part_number: str, lot_no: str) -> None:
+def draw_machine_info(
+    ax: Axes,
+    machine: str,
+    part_number: str,
+    lot_no: str,
+    houden_kakoubi: str,
+    houden_machine_no: int | str,
+    ng_total: int,
+    inspection_total: int,
+) -> None:
     """グラフ上部に設備情報を描画する。"""
     machine_no = machine.removeprefix("machine_")
 
@@ -220,7 +232,7 @@ def draw_machine_info(ax: Axes, machine: str, part_number: str, lot_no: str) -> 
     ax.text(
         0.00,
         1.07,
-        "放電加工日:2026/12/25",
+        f"放電加工日:{houden_kakoubi}",
         transform=ax.transAxes,
         fontsize=14,
         color="white",
@@ -232,7 +244,7 @@ def draw_machine_info(ax: Axes, machine: str, part_number: str, lot_no: str) -> 
     ax.text(
         0.37,
         1.07,
-        "放電号機:999",
+        f"放電号機:{houden_machine_no}",
         transform=ax.transAxes,
         fontsize=14,
         color="white",
@@ -244,7 +256,7 @@ def draw_machine_info(ax: Axes, machine: str, part_number: str, lot_no: str) -> 
     ax.text(
         0.65,
         1.07,
-        "NG=155/合計=123456",
+        f"NG={ng_total} / 合計={inspection_total}",
         transform=ax.transAxes,
         fontsize=14,
         color="white",
@@ -287,6 +299,15 @@ def get_lot_no(result: dict[str, int]) -> str:
     return f"{year % 100:02d}{month:02d}{day:02d}" f"-{machine_no:03d}-{haraidashi:01d}"
 
 
+def get_houden_kakoubi(result: dict[str, int]) -> str:
+    """放電加工情報から放電加工日の文字列を生成する。"""
+    year = result["houden_kakoubi_year"] + 2000  # PLCには西暦下2桁が格納されている
+    month = result["houden_kakoubi_month"]
+    day = result["houden_kakoubi_day"]
+
+    return f"{year:04d}/{month:02d}/{day:02d}"
+
+
 # endregion
 
 
@@ -297,13 +318,17 @@ def main() -> None:
     root = tk.Tk()
     root.title("直噴ニードル検査機 - 通信テスト")
     root.geometry("1400x900")
+    root.configure(bg=BACKGROUND_COLOR)
 
     try:
+        general_settings = load_setting("general_settings.json")
         ip_addresses = load_setting("ip_address.json")
         process_devices = load_setting("process_info_device.json")
         counter_devices = load_setting("counter_device.json")
         alarm_condition = load_setting("alarm_condition.json")
         part_numbers = load_setting("part_number.json")
+
+        monitor_interval_ms = general_settings["monitor_interval_sec"] * 1000
 
     except (OSError, ValueError, AttributeError) as e:
         messagebox.showerror(
@@ -315,6 +340,8 @@ def main() -> None:
     # APPLICATION STATE ----------
     result_queue = queue.Queue()
     receiving = False
+    monitoring = False
+    monitor_after_id: str | None = None
     success_count = 0
     error_count = 0
 
@@ -327,7 +354,6 @@ def main() -> None:
 
         receiving = True
         success_count = error_count = 0
-        receive_button.config(state=tk.DISABLED)
         status.set("データ受信中...")
         print("\n========== データ受信開始 ==========", flush=True)
 
@@ -336,6 +362,50 @@ def main() -> None:
             args=(ip_addresses, process_devices, counter_devices, result_queue),
             daemon=True,
         ).start()
+
+    def monitor_loop() -> None:
+        nonlocal monitor_after_id
+
+        monitor_after_id = None
+
+        if not monitoring:
+            return
+
+        start_receive()
+
+        monitor_after_id = root.after(monitor_interval_ms, monitor_loop)
+
+    def start_monitor() -> None:
+        nonlocal monitoring
+
+        if monitoring:
+            return
+
+        monitoring = True
+
+        receive_button.config(text="監視停止", command=stop_monitor)
+
+        print("========== 監視開始 ==========", flush=True)
+
+        monitor_loop()
+
+    def stop_monitor() -> None:
+        nonlocal monitoring, monitor_after_id
+
+        monitoring = False
+
+        if monitor_after_id is not None:
+            root.after_cancel(monitor_after_id)
+            monitor_after_id = None
+
+        receive_button.config(text="監視開始", command=start_monitor)
+
+        if receiving:
+            status.set("監視停止 (通信完了待ち)")
+        else:
+            status.set("監視停止中")
+
+        print("========== 監視停止 ==========")
 
     def poll_queue() -> None:
         nonlocal receiving, success_count, error_count
@@ -350,9 +420,18 @@ def main() -> None:
 
             if kind == "done":
                 receiving = False
-                receive_button.config(state=tk.NORMAL)
+
+                # 最終受信日時の更新
+                if success_count > 0:
+                    now = datetime.now()
+                    last_update.set(f"LAST UPDATE on {now:%Y-%m-%d %H:%M:%S}")
+
                 summary = f"受信完了: 成功{success_count}台 / エラー{error_count}件"
-                status.set(summary)
+                if monitoring:
+                    status.set(f"監視中 / {summary}")
+                else:
+                    status.set("監視停止中")
+
                 print(f"========== {summary} ==========", flush=True)
                 continue
 
@@ -376,15 +455,30 @@ def main() -> None:
                         machine, payload["part_number_code"], part_numbers
                     )
                     lot_no = get_lot_no(payload)
+                    houden_kakoubi = get_houden_kakoubi(payload)
+                    houden_machine_no = payload["houden_machine_no"]
+                    ng_total = payload["ng_total"]
+                    inspection_total = payload["inspection_total"]
 
                     draw_ng_chart(axes[machine], payload, alarm_status)
-                    draw_machine_info(axes[machine], machine, part_number, lot_no)
+                    draw_machine_info(
+                        axes[machine],
+                        machine,
+                        part_number,
+                        lot_no,
+                        houden_kakoubi,
+                        houden_machine_no,
+                        ng_total,
+                        inspection_total,
+                    )
 
                     canvas.draw_idle()
 
         root.after(100, poll_queue)
 
     def on_close() -> None:
+        stop_monitor()
+
         if receiving:
             messagebox.showinfo(
                 "通信中", "データ受信完了後に閉じてください。", parent=root
@@ -396,38 +490,55 @@ def main() -> None:
 
     # region: GUI LAYOUT ----------
     # ヘッダーフレーム
-    header_frame = tk.Frame(root)
+    header_frame = tk.Frame(root, bg=BACKGROUND_COLOR)
     header_frame.pack(fill=tk.X, padx=10, pady=5)
 
     # タイトル
     title_label = tk.Label(
         header_frame,
         text="■ 直噴ニードル検査機 NGカウント表示",
-        font=("Meiryo", 24),
+        font=("Meiryo", 32),
+        bg=BACKGROUND_COLOR,
+        fg="white",
     )
     title_label.pack(side=tk.LEFT, padx=10)
 
-    # データ受信ボタン
+    # 最終受信日時
+    last_update = tk.StringVar(value="LAST UPDATE on ----/--/-- --:--:--")
+    last_update_label = tk.Label(
+        header_frame,
+        textvariable=last_update,
+        font=("Meiryo", 12),
+        bg=BACKGROUND_COLOR,
+        fg="white",
+    )
+    last_update_label.pack(side=tk.LEFT, padx=10)
+
+    # 監視開始・停止ボタン
     receive_button = tk.Button(
         header_frame,
-        text="データ受信",
-        command=start_receive,
-        font=("Meiryo", 14),
-        width=20,
+        text="監視開始",
+        command=start_monitor,
+        font=("Meiryo", 12),
+        width=12,
     )
     receive_button.pack(side=tk.RIGHT, pady=10)
 
     # ステータスラベル
-    status = tk.StringVar(value="待機中")
-    tk.Label(header_frame, textvariable=status, font=("Meiryo", 14)).pack(
-        side=tk.RIGHT, padx=10
-    )
+    status = tk.StringVar(value="監視停止中")
+    tk.Label(
+        header_frame,
+        textvariable=status,
+        font=("Meiryo", 12),
+        bg=BACKGROUND_COLOR,
+        fg="white",
+    ).pack(side=tk.RIGHT, padx=10)
 
     # Figureの生成
     fig = Figure(
         figsize=(14, 8),
         dpi=100,
-        facecolor="#383838",
+        facecolor=BACKGROUND_COLOR,
     )
 
     # Axesの生成と初期描画
@@ -442,7 +553,7 @@ def main() -> None:
         axes[machine] = ax
 
         draw_ng_chart(ax, initial_result, initial_alarm_status)
-        draw_machine_info(ax, machine, "UNKNOWN", "UNKNOWN")
+        draw_machine_info(ax, machine, "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN", 0, 0)
 
     # グラフ周囲の余白調整
     fig.tight_layout(pad=2.0)
