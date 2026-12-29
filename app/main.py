@@ -344,6 +344,8 @@ def register_alarm_history(
             "inspection_item": key,
             "part_number": inspection_data["part_number"],
             "alarm_threshold": alarm_condition[key],
+            "ng_count": inspection_data[key],
+            "inspection_total": inspection_data["inspection_total"],
             "detected_at": inspection_data["recorded_at"],
         }
 

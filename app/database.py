@@ -47,6 +47,8 @@ def create_table() -> None:
             inspection_item TEXT NOT NULL,
             part_number TEXT NOT NULL,
             alarm_threshold INTEGER NOT NULL,
+            ng_count INTEGER NOT NULL,
+            inspection_total INTEGER NOT NULL,
             detected_at TEXT NOT NULL,
             PRIMARY KEY (
                 inspect_machine_no,
@@ -152,6 +154,8 @@ def insert_alarm_history(data: dict[str, int | str]) -> bool:
             inspection_item,
             part_number,
             alarm_threshold,
+            ng_count,
+            inspection_total,
             detected_at
         )
         VALUES (
@@ -160,6 +164,8 @@ def insert_alarm_history(data: dict[str, int | str]) -> bool:
             :inspection_item,
             :part_number,
             :alarm_threshold,
+            :ng_count,
+            :inspection_total,
             :detected_at
         )
         ON CONFLICT (

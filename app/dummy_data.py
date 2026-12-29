@@ -35,6 +35,8 @@ dummy_alarm_data = {
     "inspection_item": "zenchou_ng",
     "part_number": "298533-0020",
     "alarm_threshold": 100,
+    "ng_count": 105,
+    "inspection_total": 2601,
     "detected_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
 }
 
