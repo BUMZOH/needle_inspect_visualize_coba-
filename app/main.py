@@ -13,7 +13,9 @@ from matplotlib.axes import Axes
 from typing import Any
 from datetime import datetime
 
+# オリジナルモジュール
 import kv_com
+import database
 
 # ----------------------------------------------------------
 # region: SETTINGS
@@ -92,6 +94,7 @@ def receive_all(
     ip_addresses: dict[str, str],
     process_devices: dict[str, str],
     counter_devices: dict[str, str],
+    part_numbers: dict[str, dict[str, str]],
     result_queue: queue.Queue,
 ) -> None:
     """バックグラウンドで6台と並列通信する。"""
@@ -108,10 +111,18 @@ def receive_all(
                 machine, ip = futures[future]
                 try:
                     result = future.result()
+
                 except Exception as e:
                     result_queue.put(("error", machine, ip, str(e)))
+
                 else:
-                    result_queue.put(("result", machine, ip, result))
+                    inspection_data = create_inspection_data(
+                        machine, result, part_numbers, datetime.now()
+                    )
+
+                    database.upsert_result(inspection_data)
+
+                    result_queue.put(("result", machine, ip, inspection_data))
 
     except Exception as e:
         result_queue.put(("error", "全体", "", str(e)))
@@ -121,12 +132,12 @@ def receive_all(
 
 
 def draw_ng_chart(
-    ax: Axes, result: dict[str, int], alarm_status: dict[str, bool]
+    ax: Axes, result: dict[str, int | str], alarm_status: dict[str, bool]
 ) -> None:
     """1台分のNGカウントグラフを描画する。"""
     # 横軸ラベルとNGカウント
     labels = list(NG_ITEMS.values())
-    values = [result[key] for key in NG_ITEMS]
+    values = [int(result[key]) for key in NG_ITEMS]
 
     # 棒グラフの色を決定
     bar_colors = [
@@ -266,14 +277,14 @@ def draw_machine_info(
 
 
 def check_alarm(
-    result: dict[str, int],
+    result: dict[str, int | str],
     alarm_condition: dict[str, int],
 ) -> dict[str, bool]:
     """NG項目ごとのアラーム判定を行う。"""
     alarm_status = {}
 
     for key in NG_ITEMS:
-        alarm_status[key] = result[key] >= alarm_condition[key]
+        alarm_status[key] = int(result[key]) >= alarm_condition[key]
 
     return alarm_status
 
@@ -308,6 +319,47 @@ def get_houden_kakoubi(result: dict[str, int]) -> str:
     return f"{year:04d}/{month:02d}/{day:02d}"
 
 
+def get_nc_kakoubi(result: dict[str, int]) -> str:
+    """NC加工情報からNC加工日の文字列を生成する。"""
+    year = result["nc_kakoubi_year"] + 2000  # PLCには西暦下2桁が格納されている
+    month = result["nc_kakoubi_month"]
+    day = result["nc_kakoubi_day"]
+
+    return f"{year:04d}/{month:02d}/{day:02d}"
+
+
+def create_inspection_data(
+    machine: str,
+    result: dict[str, int],
+    part_numbers: dict[str, dict[str, str]],
+    recorded_at: datetime,
+) -> dict[str, int | str]:
+    """PLC受信データから共通の検査データを生成する。"""
+    return {
+        "lot_no": get_lot_no(result),
+        "inspect_machine_no": int(machine.removeprefix("machine_")),
+        "part_number": get_part_number(
+            machine, result["part_number_code"], part_numbers
+        ),
+        "nc_kakoubi": get_nc_kakoubi(result).replace("/", "-"),
+        "nc_machine_no": result["nc_machine_no"],
+        "nc_haraidashi": result["nc_haraidashi"],
+        "houden_kakoubi": get_houden_kakoubi(result).replace("/", "-"),
+        "houden_machine_no": result["houden_machine_no"],
+        "zenchou_ng": result["zenchou_ng"],
+        "kiriko_ng": result["kiriko_ng"],
+        "sunpou_ng": result["sunpou_ng"],
+        "yokoana_ng": result["yokoana_ng"],
+        "tateana_ng": result["tateana_ng"],
+        "gaikan_ng": result["gaikan_ng"],
+        "fure_ng": result["fure_ng"],
+        "ok_total": result["ok_total"],
+        "ng_total": result["ng_total"],
+        "inspection_total": result["inspection_total"],
+        "recorded_at": recorded_at.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
 # endregion
 
 
@@ -316,7 +368,7 @@ def get_houden_kakoubi(result: dict[str, int]) -> str:
 # ----------------------------------------------------------
 def main() -> None:
     root = tk.Tk()
-    root.title("直噴ニードル検査機 - 通信テスト")
+    root.title("直噴ニードル検査機 - 見える化アプリ")
     root.geometry("1400x900")
     root.configure(bg=BACKGROUND_COLOR)
 
@@ -333,6 +385,18 @@ def main() -> None:
     except (OSError, ValueError, AttributeError) as e:
         messagebox.showerror(
             "設定ファイルエラー", f"{type(e).__name__}\n\n{e}", parent=root
+        )
+        root.destroy()
+        return
+
+    # データベースの初期化
+    try:
+        database.create_table()
+    except Exception as e:
+        messagebox.showerror(
+            "データベース初期化エラー",
+            f"{type(e).__name__}\n\n{e}",
+            parent=root,
         )
         root.destroy()
         return
@@ -359,7 +423,13 @@ def main() -> None:
 
         threading.Thread(
             target=receive_all,
-            args=(ip_addresses, process_devices, counter_devices, result_queue),
+            args=(
+                ip_addresses,
+                process_devices,
+                counter_devices,
+                part_numbers,
+                result_queue,
+            ),
             daemon=True,
         ).start()
 
@@ -451,11 +521,9 @@ def main() -> None:
                 # 対象設備のグラフを更新
                 if machine in axes:
                     alarm_status = check_alarm(payload, alarm_condition)
-                    part_number = get_part_number(
-                        machine, payload["part_number_code"], part_numbers
-                    )
-                    lot_no = get_lot_no(payload)
-                    houden_kakoubi = get_houden_kakoubi(payload)
+                    part_number = payload["part_number"]
+                    lot_no = payload["lot_no"]
+                    houden_kakoubi = payload["houden_kakoubi"].replace("-", "/")
                     houden_machine_no = payload["houden_machine_no"]
                     ng_total = payload["ng_total"]
                     inspection_total = payload["inspection_total"]
@@ -545,7 +613,7 @@ def main() -> None:
     axes: dict[str, Axes] = {}  # 設備名と対象グラフ(ax)を保持
 
     # 初期表示用データ
-    initial_result: dict[str, int] = {key: 0 for key in NG_ITEMS}
+    initial_result: dict[str, int | str] = {key: 0 for key in NG_ITEMS}
     initial_alarm_status = check_alarm(initial_result, alarm_condition)
 
     for i, machine in enumerate(ip_addresses, start=1):
