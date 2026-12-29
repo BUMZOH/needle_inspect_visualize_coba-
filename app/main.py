@@ -193,7 +193,7 @@ def draw_ng_chart(
     )
 
     # 棒の上部に数値を表示
-    ax.bar_label(bars, padding=3, fontsize=10)
+    ax.bar_label(bars, padding=3, fontsize=14)
 
     # プロットエリアの背景色
     ax.set_facecolor(plot_color)
@@ -219,7 +219,8 @@ def draw_ng_chart(
     ax.spines["bottom"].set_color("#CCCCCC")
 
     # 目盛りの設定
-    ax.tick_params(axis="both", length=0, labelsize=11, labelcolor="white")
+    ax.tick_params(axis="x", length=0, labelsize=14, labelcolor="white")
+    ax.tick_params(axis="y", length=0, labelsize=10, labelcolor="white")
 
 
 def draw_machine_info(
@@ -238,7 +239,7 @@ def draw_machine_info(
 
     # 1.設備名
     ax.text(
-        0.00,
+        -0.02,
         1.22,
         f"【{machine_no}】号機",
         transform=ax.transAxes,
@@ -251,7 +252,7 @@ def draw_machine_info(
 
     # 2.仕掛かり品番
     ax.text(
-        0.25,
+        0.33,
         1.22,
         f"仕掛品番:{part_number}",
         transform=ax.transAxes,
@@ -287,7 +288,7 @@ def draw_machine_info(
 
     # 5.放電号機
     ax.text(
-        0.37,
+        0.33,
         1.07,
         f"放電号機:{houden_machine_no}",
         transform=ax.transAxes,
@@ -664,6 +665,10 @@ def main() -> None:
     header_frame = tk.Frame(root, bg=BACKGROUND_COLOR)
     header_frame.pack(fill=tk.X, padx=10, pady=5)
 
+    # ヘッダー下部の区切り線
+    separator = tk.Frame(root, bg="white", height=2)
+    separator.pack(fill=tk.X)
+
     # タイトル
     title_label = tk.Label(
         header_frame,
@@ -683,7 +688,7 @@ def main() -> None:
         bg=BACKGROUND_COLOR,
         fg="white",
     )
-    last_update_label.pack(side=tk.LEFT, padx=10)
+    last_update_label.pack(side=tk.LEFT, padx=10, pady=(20, 0))
 
     # 監視開始・停止ボタン
     receive_button = tk.Button(
@@ -703,7 +708,7 @@ def main() -> None:
         font=("Meiryo", 12),
         bg=BACKGROUND_COLOR,
         fg="white",
-    ).pack(side=tk.RIGHT, padx=10)
+    ).pack(side=tk.RIGHT, padx=10, pady=(20, 0))
 
     # Figureの生成
     fig = Figure(
