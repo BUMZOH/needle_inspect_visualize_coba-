@@ -5,6 +5,8 @@
         "alarm_sound_count: アラーム音の再生回数"
     ],
     
+    "auto_running_device": "MR10000",
+    
     "monitor_interval_sec": 10,
     "alarm_sound_file": "alarm01.mp3",
     "alarm_sound_count": 1

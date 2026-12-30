@@ -66,8 +66,14 @@ def read_plc(
     ip_address: str,
     process_devices: dict[str, str],
     counter_devices: dict[str, str],
-) -> dict[str, int]:
+    auto_running_device: str,
+) -> dict[str, int] | None:
     """1台分のPLCデータを取得する。GUIには触れない。"""
+
+    # 自動運転状態の確認
+    auto_running = int(kv_com.read_device_u(ip_address, auto_running_device))
+    if auto_running == 0:
+        return None
 
     result = {}
 
@@ -93,6 +99,11 @@ def read_plc(
 
     result["inspection_total"] = result["ok_total"] + result["ng_total"]
 
+    # 受信終了時の自動運転の確認(受信中に変更される恐れがあるため)
+    auto_running = int(kv_com.read_device_u(ip_address, auto_running_device))
+    if auto_running == 0:
+        return None
+
     return result
 
 
@@ -100,6 +111,7 @@ def receive_all(
     ip_addresses: dict[str, str],
     process_devices: dict[str, str],
     counter_devices: dict[str, str],
+    auto_running_device: str,
     part_numbers: dict[str, dict[str, str]],
     alarm_condition: dict[str, int],
     excel_settings: dict[str, Any],
@@ -108,16 +120,22 @@ def receive_all(
     """バックグラウンドで6台と並列通信する。"""
 
     # COMの初期化
+    pythoncom.CoInitialize()
 
     try:
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+            # futuresはキーがFutureオブジェクト、値が(machine, ip)のタプルの辞書
             futures = {
-                executor.submit(read_plc, ip, process_devices, counter_devices): (
+                executor.submit(
+                    read_plc, ip, process_devices, counter_devices, auto_running_device
+                ): (
                     machine,
                     ip,
                 )
                 for machine, ip in ip_addresses.items()
             }
+
+            # 受信処理(完了順)
             for future in as_completed(futures):
                 machine, ip = futures[future]
                 try:
@@ -127,6 +145,11 @@ def receive_all(
                     result_queue.put(("error", machine, ip, str(e)))
 
                 else:
+                    # 自動運転停止中は処理をスキップ
+                    if result is None:
+                        print(f"[{machine}] 自動運転停止中", flush=True)
+                        continue
+
                     inspection_data = create_inspection_data(
                         machine, result, part_numbers, datetime.now()
                     )
@@ -501,6 +524,7 @@ def main() -> None:
         part_numbers = load_setting("part_number.json")
         excel_settings = load_setting("excel_settings.json")
 
+        auto_running_device = general_settings["auto_running_device"]
         monitor_interval_ms = general_settings["monitor_interval_sec"] * 1000
         alarm_sound_file = general_settings["alarm_sound_file"]
         alarm_sound_count = general_settings["alarm_sound_count"]
@@ -580,6 +604,7 @@ def main() -> None:
                 ip_addresses,
                 process_devices,
                 counter_devices,
+                auto_running_device,
                 part_numbers,
                 alarm_condition,
                 excel_settings,
