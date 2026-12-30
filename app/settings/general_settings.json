@@ -9,5 +9,6 @@
     
     "monitor_interval_sec": 10,
     "alarm_sound_file": "alarm01.mp3",
-    "alarm_sound_count": 1
+    "alarm_sound_count": 10,
+    "alarm_stop_key": "f13"
 }

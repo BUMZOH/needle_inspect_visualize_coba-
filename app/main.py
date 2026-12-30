@@ -3,17 +3,20 @@ import queue
 import threading
 import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
 from pathlib import Path
 from tkinter import messagebox
-import matplotlib
-from matplotlib.figure import Figure
-from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
-from matplotlib.ticker import MaxNLocator
-from matplotlib.axes import Axes
 from typing import Any
-from datetime import datetime
+
+# 要インストールモジュール
+import keyboard
+import matplotlib
 import pygame
 import pythoncom
+from matplotlib.axes import Axes
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.figure import Figure
+from matplotlib.ticker import MaxNLocator
 
 # オリジナルモジュール
 import kv_com
@@ -528,6 +531,7 @@ def main() -> None:
         monitor_interval_ms = general_settings["monitor_interval_sec"] * 1000
         alarm_sound_file = general_settings["alarm_sound_file"]
         alarm_sound_count = general_settings["alarm_sound_count"]
+        alarm_stop_key = general_settings["alarm_stop_key"]
 
     except (OSError, ValueError, AttributeError) as e:
         messagebox.showerror(
@@ -585,6 +589,7 @@ def main() -> None:
     monitor_after_id: str | None = None
     success_count = 0
     error_count = 0
+    previous_pressed = False  # アラーム停止用キー
 
     # region: CALLBACK FUNCTIONS ----------
     def start_receive() -> None:
@@ -659,7 +664,15 @@ def main() -> None:
 
     def poll_queue() -> None:
         nonlocal receiving, success_count, error_count
+        nonlocal previous_pressed
 
+        # F13キーによるアラーム停止
+        pressed = keyboard.is_pressed(alarm_stop_key)
+        if pressed and not previous_pressed:
+            pygame.mixer.music.stop()
+        previous_pressed = pressed
+
+        # 監視ループ
         while True:
             try:
                 message = result_queue.get_nowait()
