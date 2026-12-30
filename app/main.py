@@ -13,10 +13,12 @@ from matplotlib.axes import Axes
 from typing import Any
 from datetime import datetime
 import pygame
+import pythoncom
 
 # オリジナルモジュール
 import kv_com
 import database
+import excel_manager
 
 # ----------------------------------------------------------
 # region: SETTINGS
@@ -100,9 +102,12 @@ def receive_all(
     counter_devices: dict[str, str],
     part_numbers: dict[str, dict[str, str]],
     alarm_condition: dict[str, int],
+    excel_settings: dict[str, Any],
     result_queue: queue.Queue,
 ) -> None:
     """バックグラウンドで6台と並列通信する。"""
+
+    # COMの初期化
 
     try:
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
@@ -138,7 +143,10 @@ def receive_all(
                     new_alarm = False
                     try:
                         new_alarm = register_alarm_history(
-                            inspection_data, alarm_status, alarm_condition
+                            inspection_data,
+                            alarm_status,
+                            alarm_condition,
+                            excel_settings,
                         )
                         print(f"[{machine}] 新規異常: {new_alarm}", flush=True)
 
@@ -160,6 +168,9 @@ def receive_all(
         result_queue.put(("error", "全体", "", str(e)))
 
     finally:
+        # COMの終了処理
+        pythoncom.CoUninitialize()
+
         result_queue.put(("done",))
 
 
@@ -325,10 +336,32 @@ def check_alarm(
     return alarm_status
 
 
+def create_excel_data(
+    alarm_data: dict[str, int | str],
+) -> dict[str, Any]:
+    """異常履歴データからExcel転記用データを生成する。"""
+
+    # copy しないと元のデータが上書きされるので注意
+    # (alarm_dataの要素はイミュータブルなので deepcopy 不要)
+    excel_data = alarm_data.copy()
+
+    excel_data["detected_at"] = datetime.strptime(
+        str(alarm_data["detected_at"]),
+        "%Y-%m-%d %H:%M:%S",
+    )
+
+    excel_data["inspect_machine_no"] = f"{alarm_data['inspect_machine_no']}号機"
+
+    excel_data["inspection_item"] = NG_ITEMS[str(alarm_data["inspection_item"])]
+
+    return excel_data
+
+
 def register_alarm_history(
     inspection_data: dict[str, int | str],
     alarm_status: dict[str, bool],
     alarm_condition: dict[str, int],
+    exel_settings: dict[str, Any],
 ) -> bool:
     """異常履歴を登録する。新規異常が1件以上あればTrueを返す。"""
 
@@ -351,6 +384,13 @@ def register_alarm_history(
 
         if database.insert_alarm_history(alarm_data):
             new_alarm = True
+
+            # Excelへの転記
+            try:
+                excel_data = create_excel_data(alarm_data)
+                excel_manager.append_alarm_data(exel_settings, excel_data)
+            except Exception as e:
+                print(f"Excel転記エラー: {e}", flush=True)
 
     return new_alarm
 
@@ -451,6 +491,7 @@ def main() -> None:
     root.geometry("1400x900")
     root.configure(bg=BACKGROUND_COLOR)
 
+    # region: LOADING SETTINGS ----------
     try:
         general_settings = load_setting("general_settings.json")
         ip_addresses = load_setting("ip_address.json")
@@ -458,6 +499,7 @@ def main() -> None:
         counter_devices = load_setting("counter_device.json")
         alarm_condition = load_setting("alarm_condition.json")
         part_numbers = load_setting("part_number.json")
+        excel_settings = load_setting("excel_settings.json")
 
         monitor_interval_ms = general_settings["monitor_interval_sec"] * 1000
         alarm_sound_file = general_settings["alarm_sound_file"]
@@ -469,13 +511,28 @@ def main() -> None:
         )
         root.destroy()
         return
+    # endregion
 
+    # region: INITIALIZE ----------
     # データベースの初期化
     try:
         database.create_table()
     except Exception as e:
         messagebox.showerror(
             "データベース初期化エラー",
+            f"{type(e).__name__}\n\n{e}",
+            parent=root,
+        )
+        root.destroy()
+        return
+
+    # Excelの初期化
+    try:
+        # 対象Excelブックを開くだけ(別スレッドで再取得する)
+        excel_manager.get_book(excel_settings["file_path"])
+    except Exception as e:
+        messagebox.showerror(
+            "Excel初期化エラー",
             f"{type(e).__name__}\n\n{e}",
             parent=root,
         )
@@ -495,6 +552,7 @@ def main() -> None:
         )
         root.destroy()
         return
+    # endregion
 
     # APPLICATION STATE ----------
     result_queue = queue.Queue()
@@ -524,6 +582,7 @@ def main() -> None:
                 counter_devices,
                 part_numbers,
                 alarm_condition,
+                excel_settings,
                 result_queue,
             ),
             daemon=True,

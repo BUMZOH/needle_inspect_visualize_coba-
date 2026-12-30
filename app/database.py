@@ -4,7 +4,7 @@ from pathlib import Path
 # ----------------------------------------------------------
 # region: SETTINGS
 # ----------------------------------------------------------
-DB_PATH = Path(__file__).resolve().parent / "needle_inspection.db"
+DB_PATH = Path(__file__).resolve().parent / "data" / "needle_inspection.db"
 
 # endregion
 
@@ -14,6 +14,8 @@ DB_PATH = Path(__file__).resolve().parent / "needle_inspection.db"
 # ----------------------------------------------------------
 def create_table() -> None:
     """必要なデータベーステーブルを生成する。"""
+
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
     sql_inspection_result = """
         CREATE TABLE IF NOT EXISTS inspection_result (

@@ -1,0 +1,23 @@
+{
+    "_comment": [
+        "異常Lot情報のExcel転記設定です。",
+        "file_path: 転記先Excelファイルのパス（相対パスまたは絶対パス）",
+        "sheet_name: 転記先シート名",
+        "start_row: データ入力開始行",
+        "columns: データ項目とExcel列の対応"
+    ],
+
+    
+    "file_path": "data/直噴検査機不良ロット情報.xlsx",
+    "sheet_name": "Sheet1",
+    "start_row": 5,
+    "columns": {
+        "detected_at": "B",
+        "inspect_machine_no": "C",
+        "part_number": "D",
+        "lot_no": "E",
+        "inspection_item": "F",
+        "ng_count": "G",
+        "inspection_total": "H"
+    }
+}
