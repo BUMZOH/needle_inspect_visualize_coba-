@@ -59,6 +59,7 @@ NG_ITEMS = {
 # region: FUNCTIONS
 # ----------------------------------------------------------
 def load_setting(filename: str) -> dict[str, Any]:
+    """JSON設定ファイルを読み込み、コメント項目を除いた辞書を返す。"""
     with (SETTINGS_DIR / filename).open(encoding="utf-8-sig") as f:
         data = json.load(f)
 
@@ -512,6 +513,8 @@ def play_alarm_sound(count: int) -> None:
 # region: MAIN PROCESS
 # ----------------------------------------------------------
 def main() -> None:
+    """各機能とGUIを初期化し、監視アプリを起動する。"""
+
     root = tk.Tk()
     root.title("直噴ニードル検査機 - 見える化アプリ")
     root.geometry("1400x900")
@@ -593,6 +596,7 @@ def main() -> None:
 
     # region: CALLBACK FUNCTIONS ----------
     def start_receive() -> None:
+        """別スレッドで全設備のデータ受信を開始する。受信中は何もしない。"""
         nonlocal receiving, success_count, error_count
 
         if receiving:
@@ -619,6 +623,7 @@ def main() -> None:
         ).start()
 
     def monitor_loop() -> None:
+        """データ受信を開始し、次回の監視処理を予約する。"""
         nonlocal monitor_after_id
 
         monitor_after_id = None
@@ -631,6 +636,7 @@ def main() -> None:
         monitor_after_id = root.after(monitor_interval_ms, monitor_loop)
 
     def start_monitor() -> None:
+        """定期監視を開始し、監視ボタンの表示と動作を切り替える。"""
         nonlocal monitoring
 
         if monitoring:
@@ -645,6 +651,7 @@ def main() -> None:
         monitor_loop()
 
     def stop_monitor() -> None:
+        """定期監視を停止する。実行中の通信は中断しない。"""
         nonlocal monitoring, monitor_after_id
 
         monitoring = False
@@ -663,10 +670,11 @@ def main() -> None:
         print("========== 監視停止 ==========")
 
     def poll_queue() -> None:
+        """Queueとアラーム停止キーを監視し、GUI更新と音声制御を行う。"""
         nonlocal receiving, success_count, error_count
         nonlocal previous_pressed
 
-        # F13キーによるアラーム停止
+        # アラーム音停止キーの監視
         pressed = keyboard.is_pressed(alarm_stop_key)
         if pressed and not previous_pressed:
             pygame.mixer.music.stop()
@@ -747,6 +755,7 @@ def main() -> None:
         root.after(100, poll_queue)
 
     def on_close() -> None:
+        """監視を停止し、通信中でなければアプリを終了する。"""
         stop_monitor()
 
         if receiving:
