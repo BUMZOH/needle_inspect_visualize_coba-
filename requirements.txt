@@ -2,3 +2,4 @@ ping3
 matplotlib
 pygame
 xlwings
+keyboard
