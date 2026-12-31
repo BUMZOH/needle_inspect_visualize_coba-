@@ -123,9 +123,6 @@ def receive_all(
 ) -> None:
     """バックグラウンドで6台と並列通信する。"""
 
-    # COMの初期化
-    pythoncom.CoInitialize()
-
     try:
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
             # futuresはキーがFutureオブジェクト、値が(machine, ip)のタプルの辞書
@@ -195,9 +192,6 @@ def receive_all(
         result_queue.put(("error", "全体", "", str(e)))
 
     finally:
-        # COMの終了処理
-        pythoncom.CoUninitialize()
-
         result_queue.put(("done",))
 
 
@@ -415,7 +409,13 @@ def register_alarm_history(
             # Excelへの転記
             try:
                 excel_data = create_excel_data(alarm_data)
-                excel_manager.append_alarm_data(exel_settings, excel_data)
+
+                pythoncom.CoInitialize()    # COM初期化(別スレッド実行なので必要)
+                try:
+                    excel_manager.append_alarm_data(exel_settings, excel_data)
+                finally:
+                    pythoncom.CoUninitialize()  # COM終了処理
+
             except Exception as e:
                 print(f"Excel転記エラー: {e}", flush=True)
 
